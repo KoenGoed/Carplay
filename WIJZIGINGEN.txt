@@ -1,7 +1,7 @@
 Nieuw in deze versie:
-- Nieuwe layout: alles op één staand scherm met tegels. Plekken en Instellen zitten rechtsboven.
-- Flitsmeister staat nu op het hoofdscherm. Dit is een test: we kijken wat Flitsmeister doorgeeft.
-- Het eigen belscherm is weg. Je krijgt weer het gewone belscherm van je telefoon.
-- "Hey Golf" is weg, dat spaart accu. Praat met de microfoonknop of houd het zwevende knopje lang ingedrukt.
-- Na de rit gaat het scherm vanzelf uit en stopt de gps.
-- Nieuw bij Instellen: Microfoontest en Testlogboek.
+- Golf begrijpt gewone zinnen, zoals "kun je mama even bellen" of "snelste rit naar huis".
+- Wacht tot de balk oranje wordt en "Praat nu" zegt. In de auto hoor je dan ook een piepje.
+- Twijfelt Golf, dan vraagt hij "Bedoel je ...?" en kun je ja of nee zeggen.
+- Verstaat hij niets, dan luistert hij vanzelf nog een keer.
+- Nieuw: "files op de A15", "files in Oostvoorne", "hoe ver is Brielle", "nummer op repeat".
+- Opgelost: "in 0 minuten thuis" en Maps die dan vanzelf openging.

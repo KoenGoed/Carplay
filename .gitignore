@@ -4,3 +4,4 @@ app/build/
 *.apk
 local.properties
 build.log
+test.log

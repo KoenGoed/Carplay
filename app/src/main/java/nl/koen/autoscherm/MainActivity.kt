@@ -334,7 +334,7 @@ class MainActivity : Activity() {
             }
             else -> {
                 flitsBig.text = "Flitsmeister"
-                flitsSmall.text = alert.lines.firstOrNull { !it.equals("Flitsmeister", true) } ?: "Staat aan"
+                flitsSmall.text = alert.lines.firstOrNull { !it.startsWith("Flitsmeister", true) } ?: "Staat aan, geen melding"
             }
         }
         val ink = getColor(if (warning) R.color.amber_ink else R.color.fg)
@@ -632,9 +632,11 @@ class MainActivity : Activity() {
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) { handler.post { spoken(utteranceId) } }
         })
-        findViewById<ImageButton>(R.id.btnMic).setOnClickListener { if (listening) cancelListening() else startListening() }
+        findViewById<ImageButton>(R.id.btnMic).setOnClickListener { if (listening) cancelListening() else { retried = false; pendingConfirm = null; startListening() } }
         setupVoicePanel()
         loadContactNames()
+        // Alvast klaarzetten, dan begint het luisteren sneller
+        if (SpeechRecognizer.isRecognitionAvailable(this)) recognizer = SpeechRecognizer.createSpeechRecognizer(this)
     }
 
     // --- Muziek even stil tijdens spraak ---
@@ -661,7 +663,8 @@ class MainActivity : Activity() {
     private fun spoken(id: String?) {
         when (id) {
             "say" -> if (!listening && tts?.isSpeaking != true) releaseFocus()
-            "ask" -> if (pendingChoice != null) startListening()
+            "ask" -> if (pendingChoice != null || pendingConfirm != null) startListening()
+            "again" -> startListening()
         }
     }
 
@@ -703,6 +706,14 @@ class MainActivity : Activity() {
         TestLog.add(this, "GOLF zei: $text")
     }
 
+    /** Iets vragen en daarna meteen luisteren naar het antwoord. */
+    private fun ask(text: String, id: String = "ask") {
+        Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
+        holdFocus(pauseMusic = true)
+        speak(text, id)
+        TestLog.add(this, "GOLF vroeg: $text")
+    }
+
     /** Muziekopdrachten pas uitvoeren nadat het geluid is teruggegeven. */
     private fun music(action: () -> Unit) {
         releaseFocus()
@@ -719,6 +730,10 @@ class MainActivity : Activity() {
     private var lastPartial = ""
     private var loudest = -99f
     private var listenStart = 0L
+
+    // Bij twijfel vraagt Golf "Bedoel je ...?"
+    private var pendingConfirm: Command? = null
+    private var retried = false
     private var contactNames: List<String> = emptyList()
     private lateinit var voicePanel: TextView
 
@@ -748,7 +763,21 @@ class MainActivity : Activity() {
         findViewById<FrameLayout>(android.R.id.content).addView(voicePanel, lp)
     }
 
-    private fun showVoice(text: String) {
+    private var readyAfter = 0L
+
+    /** Kort piepje: vanaf nu luistert Golf, zonder dat je naar het scherm hoeft te kijken. */
+    private fun beep() {
+        try {
+            val tone = android.media.ToneGenerator(AudioManager.STREAM_MUSIC, 70)
+            tone.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 80)
+            handler.postDelayed({ tone.release() }, 300)
+        } catch (ignored: Exception) { }
+    }
+
+    /** Oranje = praat nu. Grijs = nog even wachten. */
+    private fun showVoice(text: String, ready: Boolean = true) {
+        voicePanel.setBackgroundResource(if (ready) R.drawable.bg_warning else R.drawable.bg_tile)
+        voicePanel.setTextColor(getColor(if (ready) R.color.amber_ink else R.color.muted))
         voicePanel.text = text
         voicePanel.visibility = View.VISIBLE
     }
@@ -773,24 +802,30 @@ class MainActivity : Activity() {
         tts?.stop()
         holdFocus(pauseMusic = true)
         listening = true
-        showVoice("Luisteren…")
+        showVoice("Wacht even…", ready = false)
         handler.removeCallbacks(listenTimeout)
         handler.postDelayed(listenTimeout, 12_000)
         lastPartial = ""
         loudest = -99f
         listenStart = System.currentTimeMillis()
-        // Even wachten tot de muziek echt stil is
-        handler.postDelayed({ if (listening) beginRecognizer() }, 350)
+        // Alleen wachten als er nog muziek speelt; anders meteen beginnen
+        val wait = if (getSystemService(AudioManager::class.java).isMusicActive) 250L else 0L
+        handler.postDelayed({ if (listening) beginRecognizer() }, wait)
     }
 
     private fun beginRecognizer() {
         val r = recognizer ?: SpeechRecognizer.createSpeechRecognizer(this).also { recognizer = it }
         r.setRecognitionListener(object : android.speech.RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) { showVoice("Zeg het maar…") }
+            override fun onReadyForSpeech(params: Bundle?) {
+                readyAfter = System.currentTimeMillis() - listenStart
+                showVoice("Praat nu")
+                voicePanel.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                if (inCar()) beep()
+            }
             override fun onBeginningOfSpeech() = Unit
             override fun onRmsChanged(rmsdB: Float) { if (rmsdB > loudest) loudest = rmsdB }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() { showVoice("Even denken…") }
+            override fun onEndOfSpeech() { showVoice("Even denken…", ready = false) }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
             override fun onPartialResults(partial: Bundle?) {
                 partial?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
@@ -839,7 +874,7 @@ class MainActivity : Activity() {
     }
 
     private fun loudness() = "volume ${if (loudest < -90) "onbekend" else String.format(Locale.US, "%.1f", loudest)}, " +
-            "${(System.currentTimeMillis() - listenStart) / 1000} s, ${currentSpeed ?: 0} km/u"
+            "klaar na $readyAfter ms, ${(System.currentTimeMillis() - listenStart) / 1000} s, ${currentSpeed ?: 0} km/u"
 
     private fun heard(list: List<String>) {
         TestLog.add(this, "SPRAAK gehoord: ${list.joinToString(" | ")} (${loudness()})")
@@ -848,7 +883,11 @@ class MainActivity : Activity() {
 
     private fun heardNothing(reason: String) {
         TestLog.add(this, "SPRAAK niets verstaan: $reason (${loudness()})")
-        if (testMode) finishVoiceTest(null) else say("Sorry, dat verstond ik niet")
+        when {
+            testMode -> finishVoiceTest(null)
+            !retried -> { retried = true; ask("Zeg het nog eens", "again") }
+            else -> { retried = false; pendingConfirm = null; say("Sorry, dat verstond ik niet") }
+        }
     }
 
     /** Microfoontest: laat alleen zien wat Golf hoorde en voert niets uit. */
@@ -897,6 +936,7 @@ class MainActivity : Activity() {
     }
 
     private fun cancelListening() {
+        pendingConfirm = null
         testMode = false
         if (!listening) return
         try { recognizer?.cancel() } catch (ignored: Exception) { }
@@ -932,123 +972,162 @@ class MainActivity : Activity() {
 
     /** Vertaalt wat je zegt naar een actie. */
     private fun handleCommand(raw: String, alternatives: List<String> = listOf(raw)) {
-        // "Hey Golf" zelf hoort niet bij de opdracht
-        val t = cleanCommand(raw)
-        if (t.isEmpty()) {
-            say("Sorry, dat verstond ik niet")
-            return
-        }
-
         // Antwoord op "welke Tom bedoel je?"
         pendingChoice?.let { choices ->
-            if (resolveChoice(t, alternatives, choices)) return
+            if (resolveChoice(cleanCommand(raw), alternatives, choices)) return
         }
 
-        fun after(prefixes: List<String>): String? =
-            prefixes.firstOrNull { t.startsWith(it) }?.let { t.removePrefix(it).trim() }
-
-        // Navigatie stoppen
-        val stopWord = Regex("\\b(stop|stoppen|uit|beëindig|beeindig|afsluiten|sluit|annuleer|annuleren)\\b")
-        if (stopWord.containsMatchIn(t) && !t.contains(" naar ") &&
-            (t.contains("navigatie") || t.contains("navigeren") || t.contains("route") || t.contains("maps"))
-        ) {
-            stopNavigation(); return
+        // Antwoord op "Bedoel je ...?"
+        val waiting = pendingConfirm
+        pendingConfirm = null
+        if (waiting != null) {
+            if (alternatives.any { Understand.isYes(it) }) { retried = false; execute(waiting); return }
+            if (alternatives.any { Understand.isNo(it) } && alternatives.first().split(" ").size <= 3) {
+                retried = false
+                say("Oké, dan niet")
+                return
+            }
         }
 
-        // Muziek stoppen of pauzeren
-        val musicWord = t.contains("muziek") || t.contains("spotify") || t.contains("liedje") || t.contains("nummer")
-        if (Regex("\\b(pauze|pauzeer|pauzeren)\\b").containsMatchIn(t) || t == "stop" || t == "stoppen" ||
-            (musicWord && stopWord.containsMatchIn(t))
-        ) {
-            music { controller?.transportControls?.pause() ?: sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE) }
+        val result = Understand(workName()).parse(alternatives)
+        when {
+            result == null -> say("Dat ken ik nog niet: $raw")
+            result.score >= Understand.SURE -> { retried = false; execute(result.command) }
+            else -> confirm(result.command)
+        }
+    }
+
+    private fun confirm(command: Command) {
+        pendingConfirm = command
+        ask("Bedoel je ${command.vraag}?")
+    }
+
+    private fun execute(command: Command) {
+        TestLog.add(this, "GOLF doet: ${command.vraag}")
+        val audio = getSystemService(AudioManager::class.java)
+        when (command) {
+            Command.StopNavigation -> stopNavigation()
+            Command.Pause -> music { controller?.transportControls?.pause() ?: sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE) }
+            Command.Play -> music { controller?.transportControls?.play() ?: sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY) }
+            Command.Next -> music { controller?.transportControls?.skipToNext() ?: sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }
+            Command.Previous -> music { controller?.transportControls?.skipToPrevious() ?: sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
+            is Command.Repeat -> setRepeat(command.on)
+            Command.Louder -> music { repeat(3) { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI) } }
+            Command.Softer -> music { repeat(3) { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI) } }
+            is Command.Night -> {
+                prefs.edit().putString("night_mode", command.mode).apply()
+                nightOn = null
+                applyNight()
+                say(when (command.mode) { "on" -> "Nachtstand aan"; "off" -> "Nachtstand uit"; else -> "Nachtstand automatisch" })
+            }
+            Command.FindCar -> walkToCar()
+            is Command.Call -> callContact(command.name, command.others)
+            Command.FastestHome -> fastestHome()
+            Command.GoHome -> navigateSaved("dest_home", "Thuis")
+            Command.GoWork -> navigateSaved("dest_work", workName())
+            is Command.GoTo -> { say("Route naar ${command.place}"); navigateTo(command.place) }
+            is Command.Traffic -> tellTraffic(command.road, command.place)
+            is Command.Distance -> tellDistance(command.place)
+            is Command.OpenApp -> {
+                say("${command.label} wordt geopend")
+                apps.firstOrNull { it.label == command.label }?.let { openApp(it) }
+            }
+            is Command.PlaySearch -> playSearch(command.query)
+        }
+    }
+
+    /** Spotify vragen om het nummer te herhalen (of daarmee te stoppen). */
+    private fun setRepeat(on: Boolean) {
+        val c = controller
+        if (c == null) {
+            say("Er speelt nu geen muziek")
             return
         }
+        val custom = c.playbackState?.customActions.orEmpty()
+        TestLog.add(this, "SPOTIFY knoppen: " + custom.joinToString(" | ") { "${it.name} (${it.action})" }.ifEmpty { "geen" })
+        val button = custom.firstOrNull { Regex("repeat|herhaal", RegexOption.IGNORE_CASE).containsMatchIn("${it.name} ${it.action}") }
+        music {
+            if (button != null) c.transportControls.sendCustomAction(button, null)
+            else c.transportControls.sendCustomAction(
+                "android.support.v4.media.session.action.SET_REPEAT_MODE",
+                Bundle().apply { putInt("android.support.v4.media.session.action.ARGUMENT_REPEAT_MODE", if (on) 1 else 0) },
+            )
+        }
+    }
 
-        // Volume
-        if (t.contains("harder") || t.contains("volume omhoog") || t.contains("luider")) {
-            music { repeat(3) { getSystemService(AudioManager::class.java).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI) } }
+    // --- Vragen over files en afstand (TomTom) ---
+
+    private fun minutes(s: Int) = (s + 30) / 60
+    private fun minuteText(s: Int) = minutes(s).coerceAtLeast(1).let { if (it == 1) "1 minuut" else "$it minuten" }
+
+    /** Waar je nu bent, of je werkadres als er geen recente plek is. Netwerkaanroep. */
+    private fun startPoint(key: String): TomTom.Point {
+        val last = LocationStore.last(this)
+        if (last != null && System.currentTimeMillis() - last.time < 15 * 60_000) return TomTom.Point(last.lat, last.lon)
+        val work = prefs.getString("dest_work", null)?.takeIf { it.isNotBlank() }
+        return work?.let { TomTom.geocode(this, key, it) } ?: throw IllegalStateException("Geen startpunt")
+    }
+
+    /** Vraagt iets op bij TomTom en zegt het antwoord, met een duidelijke uitleg als het mislukt. */
+    private fun askTomTom(work: (String) -> String) {
+        val key = TomTom.key(this)
+        if (key == null) {
+            say("Stel eerst bij Instellen je TomTom-sleutel in, dan kan ik dat opzoeken.")
             return
         }
-        if (t.contains("zachter") || t.contains("volume omlaag") || t.contains("stiller")) {
-            music { repeat(3) { getSystemService(AudioManager::class.java).adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI) } }
-            return
-        }
-
-        // Parkeerplek
-        if (t.contains("mijn auto") || t.contains("geparkeerd") || t.contains("parkeerplek")) {
-            walkToCar(); return
-        }
-
-        // Nachtstand
-        if (t.startsWith("nachtstand") || t.startsWith("nachtmodus")) {
-            val mode = when {
-                t.contains("uit") -> "off"
-                t.contains("aan") -> "on"
-                else -> "auto"
+        holdFocus(pauseMusic = false)
+        showVoice("Even opzoeken…", ready = false)
+        Thread {
+            val answer = try {
+                work(key)
+            } catch (e: TomTom.HttpError) {
+                TestLog.add(this, "TOMTOM fout ${e.code}")
+                if (e.code == 403) "Je TomTom-sleutel mag dit niet opvragen. Zet op de site van TomTom ook de Traffic API aan."
+                else "TomTom geeft nu geen antwoord. Probeer het zo nog eens."
+            } catch (e: Exception) {
+                TestLog.add(this, "TOMTOM mislukt: ${e.message}")
+                "Het opzoeken lukte niet. Controleer je internet."
             }
-            prefs.edit().putString("night_mode", mode).apply()
-            nightOn = null
-            applyNight()
-            say(when (mode) { "on" -> "Nachtstand aan"; "off" -> "Nachtstand uit"; else -> "Nachtstand automatisch" })
-            return
-        }
-
-        // Bellen: alle varianten die de spraakherkenning hoorde, worden vergeleken met je contacten
-        val callPrefixes = listOf("bel naar ", "bellen naar ", "bel ", "telefoneer ")
-        after(callPrefixes)?.let { name ->
-            val others = alternatives.mapNotNull { alt ->
-                val a = cleanCommand(alt)
-                callPrefixes.firstOrNull { a.startsWith(it) }?.let { a.removePrefix(it).removeSuffix(" op").trim() }
+            runOnUiThread {
+                if (!listening) voicePanel.visibility = View.GONE
+                say(answer)
             }
-            callContact(name.removeSuffix(" op").trim(), others); return
-        }
+        }.start()
+    }
 
-        // Snelste route naar huis (vaste routes vergelijken met de files van nu)
-        if (t.contains("snelste route") || t.contains("welke route") || t.contains("beste route") ||
-            (t.contains("route") && t.contains("huis") && t.contains("snel"))
-        ) {
-            fastestHome(); return
+    private fun tellTraffic(road: String?, place: String?) = askTomTom { key ->
+        val center = if (place != null) TomTom.geocode(this, key, place) else startPoint(key)
+        if (center == null) return@askTomTom "Ik kan $place niet vinden"
+        val jams = TomTom.jams(key, center, if (road != null) 45.0 else 8.0)
+            .filter { road == null || it.roads.any { r -> r.replace(" ", "").equals(road, true) } }
+        val where = when {
+            road != null -> "op de $road bij jou in de buurt"
+            place != null -> "rond ${place.replaceFirstChar { it.uppercase() }}"
+            else -> "bij jou in de buurt"
         }
+        val files = jams.filter { it.delaySeconds >= 60 }
+        val closed = if (road != null) jams.filter { it.closed } else emptyList()
+        fun spot(j: TomTom.Jam) = listOf(j.from, j.to).filter { it.isNotEmpty() }.distinct().joinToString(" en ")
+        buildString {
+            if (files.isEmpty()) append("Geen files $where.")
+            else {
+                append(if (files.size == 1) "Er staat 1 file $where." else "Er staan ${files.size} files $where.")
+                files.take(2).forEach { j ->
+                    val s = spot(j)
+                    append(if (s.isEmpty()) " Vertraging ${minuteText(j.delaySeconds)}." else " Tussen $s, ${minuteText(j.delaySeconds)} vertraging.")
+                }
+            }
+            closed.firstOrNull()?.let { append(" Let op, er is een afsluiting" + (spot(it).takeIf { s -> s.isNotEmpty() }?.let { s -> " tussen $s" } ?: "") + ".") }
+        }
+    }
 
-        // Navigeren
-        val navTarget = after(listOf("navigeer naar ", "rij naar ", "route naar ", "breng me naar ", "ga naar ", "navigatie naar "))
-        if (navTarget != null || t == "naar huis" || t == "ik wil naar huis") {
-            val target = navTarget ?: "huis"
-            when (target) {
-                "huis", "thuis", "mijn huis" -> navigateSaved("dest_home", "Thuis")
-                "school", "werk", "mijn werk", "de school" -> navigateSaved("dest_work", workName())
-                else -> if (target == workName().lowercase(Locale("nl", "NL"))) navigateSaved("dest_work", workName()) else { say("Route naar $target"); navigateTo(target) }
-            }
-            return
-        }
-
-        // Muziek bedienen
-        when (t) {
-            "volgende", "volgend nummer", "volgende nummer", "skip", "volgend liedje", "volgende liedje" -> {
-                music { controller?.transportControls?.skipToNext() ?: sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }; return
-            }
-            "vorige", "vorig nummer", "vorige nummer", "terug", "vorig liedje" -> {
-                music { controller?.transportControls?.skipToPrevious() ?: sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }; return
-            }
-            "speel", "speel af", "afspelen", "play", "muziek aan", "zet muziek aan", "zet de muziek aan", "speel muziek", "verder", "ga verder" -> {
-                music { controller?.transportControls?.play() ?: sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY) }; return
-            }
-        }
-        after(listOf("speel ", "zet ", "draai "))?.let { rest ->
-            val q = rest.removeSuffix(" op").removeSuffix(" af").removeSuffix(" op spotify").removeSuffix(" aan").trim()
-            val isApp = apps.any { a -> a.spoken.any { q.contains(it) } }
-            if (!isApp && q.isNotEmpty() && (t.startsWith("speel") || t.startsWith("draai"))) {
-                playSearch(q); return
-            }
-        }
-
-        // App openen: "open flitsmeister", "zet flitsmeister aan", of alleen "flitsmeister"
-        apps.firstOrNull { a -> a.spoken.any { t.contains(it) } }?.let { app ->
-            say("${app.label} wordt geopend")
-            openApp(app); return
-        }
-
-        say("Dat snapte ik niet: $raw")
+    private fun tellDistance(place: String) = askTomTom { key ->
+        val name = place.replaceFirstChar { it.uppercase() }
+        val dest = TomTom.geocode(this, key, place) ?: return@askTomTom "Ik kan $name niet vinden"
+        val r = TomTom.route(key, listOf(startPoint(key), dest)) ?: return@askTomTom "Ik vind geen route naar $name"
+        val km = if (r.meters < 10_000) String.format(Locale("nl", "NL"), "%.1f", r.meters / 1000.0) else "${(r.meters + 500) / 1000}"
+        "$name is $km kilometer rijden, ongeveer ${minuteText(r.seconds)}." +
+                if (r.delaySeconds >= 120) " Daar zit ${minuteText(r.delaySeconds)} file in." else ""
     }
 
     private fun stopNavigation() {
@@ -1106,8 +1185,17 @@ class MainActivity : Activity() {
             askWhichContact(spokenName, close.map { it.first to it.second })
             return
         }
-        dial(found.first().first, found.first().second)
+        val best = found.first()
+        if (best.third < 0.8 && pendingConfirmedName != best.first) {
+            pendingConfirmedName = best.first
+            confirm(Command.Call(best.first))
+            return
+        }
+        pendingConfirmedName = null
+        dial(best.first, best.second)
     }
+
+    private var pendingConfirmedName: String? = null
 
     private fun dial(name: String, number: String) {
         say("Ik bel $name")
@@ -1825,67 +1913,51 @@ class MainActivity : Activity() {
     }
 
     private fun fastestHome() {
-        val key = TomTom.key(this)
-        if (key == null) {
-            say("Stel eerst bij Plekken je TomTom-sleutel in, dan kan ik de files bekijken.")
-            return
-        }
         val home = prefs.getString("dest_home", null)
         if (home.isNullOrBlank()) {
             say("Ik weet je thuisadres nog niet. Stel het in bij Plekken.")
             return
         }
         val routes = listOf("a", "b").filter { routeVia(it).isNotEmpty() }.map { routeName(it) to routeVia(it) }
-        val last = LocationStore.last(this)
-        val work = prefs.getString("dest_work", null)
-        say("Even kijken wat het snelst is")
-        Thread {
-            try {
-                val fromGps = last != null && System.currentTimeMillis() - last.time < 15 * 60_000
-                val origin: TomTom.Point = (if (fromGps) TomTom.Point(last!!.lat, last.lon)
-                    else work?.takeIf { it.isNotBlank() }?.let { TomTom.geocode(this, key, it) })
-                    ?: throw IllegalStateException("Geen startpunt")
-                val dest = TomTom.geocode(this, key, home) ?: throw IllegalStateException("Thuisadres niet gevonden")
-                val direct = TomTom.route(key, listOf(origin, dest)) ?: throw IllegalStateException("Geen route")
-                val options = routes.mapNotNull { (name, via) ->
-                    val p = TomTom.geocode(this, key, via) ?: return@mapNotNull null
-                    TomTom.route(key, listOf(origin, p, dest))?.let { name to it }
-                }
-                runOnUiThread { announceRoutes(direct, options, home) }
-            } catch (e: Exception) {
-                runOnUiThread { say("Het lukte niet om de routes op te halen. Controleer je internet en je TomTom-sleutel.") }
+        askTomTom { key ->
+            val origin = startPoint(key)
+            val dest = TomTom.geocode(this, key, home) ?: return@askTomTom "Ik kan je thuisadres niet vinden. Controleer het bij Plekken."
+            val direct = TomTom.route(key, listOf(origin, dest)) ?: return@askTomTom "Ik vind geen route naar huis"
+            // Al (bijna) thuis: niets te vergelijken
+            if (direct.meters < 1500 || direct.seconds < 180) return@askTomTom "Je bent al bijna thuis"
+            val options = routes.mapNotNull { (name, via) ->
+                val p = TomTom.geocode(this, key, via) ?: return@mapNotNull null
+                TomTom.route(key, listOf(origin, p, dest))?.let { name to it }
             }
-        }.start()
+            routeAdvice(direct, options, home)
+        }
     }
 
-    private fun announceRoutes(direct: TomTom.Route, options: List<Pair<String, TomTom.Route>>, home: String) {
-        fun minutes(s: Int) = (s + 30) / 60
-        fun spoken(name: String) = name.replaceFirst(Regex("^Via", RegexOption.IGNORE_CASE), "via")
-        fun delayText(s: Int) = if (s >= 120) " Er staat ongeveer ${minutes(s)} minuten file." else ""
+    private fun routeAdvice(direct: TomTom.Route, options: List<Pair<String, TomTom.Route>>, home: String): String {
+        fun via(name: String) = name.replaceFirst(Regex("^Via", RegexOption.IGNORE_CASE), "via")
+        fun delayText(s: Int) = if (s >= 120) " Er staat ongeveer ${minuteText(s)} file." else ""
+        val plain = "Naar huis is het ${minuteText(direct.seconds)}.${delayText(direct.delaySeconds)}"
 
-        if (options.isEmpty()) {
-            say("Naar huis ben je ${minutes(direct.seconds)} minuten onderweg.${delayText(direct.delaySeconds)} " +
-                    "Stel bij Plekken je vaste routes in om ze te vergelijken.")
-            return
-        }
-        val sorted = options.sortedBy { it.second.seconds }
+        if (options.isEmpty()) return "$plain Stel bij Instellen je vaste routes in om ze te vergelijken."
+        // Vaste routes die vanaf hier al een omweg zijn als er geen file staat, tellen niet mee
+        val logical = options.filter { it.second.usualSeconds <= direct.usualSeconds + 600 }
+        if (logical.isEmpty()) return "$plain Je vaste routes zijn vanaf hier een omweg."
+
+        val sorted = logical.sortedBy { it.second.seconds }
         val best = sorted.first()
 
-        // Is een heel andere weg duidelijk sneller? Dan is er waarschijnlijk iets gebeurd: Maps aan.
-        if (direct.seconds < best.second.seconds - 180) {
-            say("Er is iets aan de hand op je vaste routes. Via een andere weg ben je in ${minutes(direct.seconds)} minuten thuis. Ik zet Maps aan.")
-            handler.postDelayed({ navigateTo(home) }, 5000)
-            return
+        // Alleen Maps aanzetten als er echt vertraging is op je vaste routes en een andere weg veel sneller is
+        if (best.second.delaySeconds >= 180 && direct.seconds < best.second.seconds - 180) {
+            handler.postDelayed({ navigateTo(home) }, 6000)
+            return "Er staat file op je vaste routes. Via een andere weg ben je in ${minuteText(direct.seconds)} thuis. Ik zet Maps aan."
         }
 
-        val overview = sorted.joinToString(", ") { (name, r) -> "${spoken(name)} ${minutes(r.seconds)} minuten" }
-        val advice = if (sorted.size > 1 && sorted[1].second.seconds - best.second.seconds < 60) {
-            "Ze zijn ongeveer even snel, dus kies wat je fijn vindt."
-        } else {
-            "Rij ${spoken(best.first)}."
+        val overview = sorted.joinToString(", ") { (name, r) -> "${via(name)} ${minuteText(r.seconds)}" }
+        val advice = when {
+            sorted.size > 1 && sorted[1].second.seconds - best.second.seconds < 60 -> " Ze zijn ongeveer even snel, dus kies wat je fijn vindt."
+            sorted.size > 1 -> " Rij ${via(best.first)}."
+            else -> ""
         }
-        val text = overview.replaceFirstChar { it.uppercase() } + ". " + advice + delayText(best.second.delaySeconds)
-        say(text)
+        return overview.replaceFirstChar { it.uppercase() } + "." + advice + delayText(best.second.delaySeconds)
     }
-
 }

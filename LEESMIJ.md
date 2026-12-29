@@ -12,6 +12,8 @@ Tik op de witte microfoonknop onderaan, of houd het zwevende autoknopje lang ing
 - "open Flitsmeister", "zet WhatsApp aan", "Spotify"
 - "rij naar huis", "navigeer naar school", "rij naar Albert Heijn Lelystad"
 - "speel Racoon", "pauze", "volgende", "vorige", "muziek aan"
+- "snelste route naar huis", "files op de A15", "hoe ver is Brielle"
+- "nummer op repeat"
 - "waar staat mijn auto"
 - "nachtstand aan", "nachtstand uit", "nachtstand automatisch"
 

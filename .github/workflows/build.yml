@@ -32,7 +32,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
-        run: bash ci/build.sh
+        run: bash ci/test.sh && bash ci/build.sh
 
   # Testversie (andere branch): bouwen, starten op een nagemaakte telefoon en schermfoto's maken
   schermtest:
@@ -51,7 +51,7 @@ jobs:
         run: |
           # Laat testmeldingen vanaf de computer meetellen als Flitsmeister
           sed -i 's/FLITS = "flitsmeister"/FLITS = "com.android.shell"/' app/src/main/java/nl/koen/autoscherm/MediaListener.kt
-          bash ci/build.sh alleen-bouwen
+          bash ci/test.sh && bash ci/build.sh alleen-bouwen
       - name: Emulator versnellen
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
