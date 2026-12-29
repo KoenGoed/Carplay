@@ -3,7 +3,7 @@
 set -x
 P=nl.koen.autoscherm; O=schermtest; mkdir -p $O
 shot() { adb exec-out screencap -p > "$O/$1.png"; }
-adb shell wm size 1080x2340; adb shell wm density 420
+adb shell wm size 1080x2340; adb shell wm density 420; adb shell wm size > $O/maat.txt
 adb install -g app/build/outputs/apk/debug/app-debug.apk
 echo '<?xml version="1.0"?><map><string name="night_mode">off</string></map>' > p.xml
 adb push p.xml /data/local/tmp/p.xml
@@ -31,5 +31,13 @@ tap Testlogboek; shot 7-testlogboek
 adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 2; shot 8-terug
 tap "Spraakopdracht geven"; shot 9-spraak; sleep 14; shot 10-na-spraak
 adb logcat -d -b crash > $O/crash.txt; adb logcat -d | grep -E "AndroidRuntime|$P" | tail -150 > $O/log.txt
-adb shell dumpsys window | grep -c KEEP_SCREEN_ON > $O/scherm-aan.txt
+# Blijft het scherm alleen tijdens de rit aan?
+aan() { echo "$1: $(adb shell dumpsys window windows | sed -n "/Window #.*$P\/$P.MainActivity/,/Window #/p" | grep -c KEEP_SCREEN_ON)" >> $O/scherm-aan.txt; }
+aan "buiten de rit (moet 0 zijn)"
+adb shell am force-stop $P
+echo "<?xml version=\"1.0\"?><map><string name=\"night_mode\">off</string><boolean name=\"car_connected\" value=\"true\"/><long name=\"car_start_time\" value=\"$(adb shell date +%s | tr -d '\r')000\"/></map>" > p.xml
+adb push p.xml /data/local/tmp/p.xml; adb shell "run-as $P cp /data/local/tmp/p.xml shared_prefs/autoscherm.xml"
+adb shell am start -W -n $P/.MainActivity; sleep 5; aan "tijdens de rit (moet 1 zijn)"
+sleep 32; adb shell input keyevent 3; sleep 2; adb shell am start -W -n $P/.MainActivity; sleep 3; aan "na de rit (moet 0 zijn)"
+adb shell dumpsys location | grep -i "$P" | head -20 > $O/gps.txt
 exit 0

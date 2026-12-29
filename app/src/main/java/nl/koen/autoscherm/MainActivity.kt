@@ -733,9 +733,9 @@ class MainActivity : Activity() {
     private fun setupVoicePanel() {
         val d = resources.displayMetrics.density
         voicePanel = TextView(this).apply {
-            setBackgroundResource(R.drawable.bg_card)
-            setTextColor(getColor(R.color.amber))
-            textSize = 22f
+            setBackgroundResource(R.drawable.bg_warning)
+            setTextColor(getColor(R.color.amber_ink))
+            textSize = 24f
             gravity = Gravity.CENTER
             setPadding((24 * d).toInt(), (18 * d).toInt(), (24 * d).toInt(), (18 * d).toInt())
             elevation = 20 * d
