@@ -991,7 +991,7 @@ class MainActivity : Activity() {
 
         val result = Understand(workName()).parse(alternatives)
         when {
-            result == null -> say("Dat ken ik nog niet: $raw")
+            result == null -> { retried = false; say("Dat ken ik nog niet: $raw") }
             result.score >= Understand.SURE -> { retried = false; execute(result.command) }
             else -> confirm(result.command)
         }
@@ -1186,16 +1186,12 @@ class MainActivity : Activity() {
             return
         }
         val best = found.first()
-        if (best.third < 0.8 && pendingConfirmedName != best.first) {
-            pendingConfirmedName = best.first
+        if (best.third < 0.8) {
             confirm(Command.Call(best.first))
             return
         }
-        pendingConfirmedName = null
         dial(best.first, best.second)
     }
-
-    private var pendingConfirmedName: String? = null
 
     private fun dial(name: String, number: String) {
         say("Ik bel $name")
