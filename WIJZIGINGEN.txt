@@ -1,3 +1,7 @@
 Nieuw in deze versie:
-- "Ja?" en alle antwoorden van Golf zijn nu veel harder: tijdens het praten gaat het volume even naar minstens 85%, daarna terug naar jouw eigen volume.
-- Bellen met een naam die vaker voorkomt (bijv. "bel Tom"): je krijgt een lijst met alle Toms. Tik erop, of zeg de achternaam of "de tweede".
+- Nieuwe layout: alles op één staand scherm met tegels. Plekken en Instellen zitten rechtsboven.
+- Flitsmeister staat nu op het hoofdscherm. Dit is een test: we kijken wat Flitsmeister doorgeeft.
+- Het eigen belscherm is weg. Je krijgt weer het gewone belscherm van je telefoon.
+- "Hey Golf" is weg, dat spaart accu. Praat met de microfoonknop of houd het zwevende knopje lang ingedrukt.
+- Na de rit gaat het scherm vanzelf uit en stopt de gps.
+- Nieuw bij Instellen: Microfoontest en Testlogboek.

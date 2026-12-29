@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#0B0D10</color>
-    <color name="panel">#15191E</color>
-    <color name="panel2">#1F262E</color>
-    <color name="fg">#EEF1F4</color>
-    <color name="muted">#8A96A3</color>
+    <color name="bg">#000000</color>
+    <color name="panel">#171B1F</color>
+    <color name="panel2">#2A3138</color>
+    <color name="fg">#F3F5F7</color>
+    <color name="muted">#AAB4BD</color>
     <color name="amber">#FFB02E</color>
     <color name="amber_ink">#1A1204</color>
     <color name="go">#3CCF7A</color>

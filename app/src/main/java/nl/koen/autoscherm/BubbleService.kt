@@ -31,11 +31,6 @@ import kotlin.math.abs
  */
 class BubbleService : Service() {
 
-    companion object {
-        @Volatile
-        var running = false
-    }
-
     // Blijft de plek bijhouden terwijl je in Maps of Flitsmeister zit, voor de parkeerplek
     private val locationListener = LocationListener { loc: Location -> LocationStore.saveLast(this, loc) }
     private var tracking = false
@@ -46,7 +41,6 @@ class BubbleService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        running = true
         startAsForeground()
         if (bubble == null && Settings.canDrawOverlays(this)) showBubble()
         startTracking()
@@ -54,7 +48,6 @@ class BubbleService : Service() {
     }
 
     override fun onDestroy() {
-        running = false
         if (tracking) {
             try { getSystemService(LocationManager::class.java).removeUpdates(locationListener) } catch (ignored: Exception) { }
         }
@@ -105,10 +98,11 @@ class BubbleService : Service() {
 
     @SuppressLint("MissingPermission")
     private fun startTracking() {
-        if (tracking || !hasLocation()) return
+        val inCar = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getBoolean("car_connected", false)
+        if (tracking || !inCar || !hasLocation()) return
         try {
             getSystemService(LocationManager::class.java)
-                .requestLocationUpdates(LocationManager.GPS_PROVIDER, 15_000L, 25f, locationListener, Looper.getMainLooper())
+                .requestLocationUpdates(LocationManager.GPS_PROVIDER, 60_000L, 100f, locationListener, Looper.getMainLooper())
             tracking = true
         } catch (ignored: Exception) { }
     }

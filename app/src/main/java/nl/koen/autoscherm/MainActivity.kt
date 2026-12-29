@@ -19,7 +19,6 @@ import android.speech.SpeechRecognizer
 import android.view.Gravity
 import android.widget.FrameLayout
 import android.speech.tts.TextToSpeech
-import android.content.res.Configuration
 import android.location.Location
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -67,7 +66,7 @@ class MainActivity : Activity() {
         const val EXTRA_LISTEN = "listen"
         const val EXTRA_CAR_START = "car_start"
 
-        /** Staat het autoscherm nu in beeld? (gebruikt door het belscherm) */
+        /** Staat het autoscherm nu in beeld?  */
         @Volatile
         var visible = false
         private const val REQ_SPEECH = 41
@@ -81,12 +80,12 @@ class MainActivity : Activity() {
     private data class AppDef(
         val label: String,
         val packages: List<String>,
-        val tileId: Int,
+        val tileId: Int?,
         val spoken: List<String>,
     )
 
     private val apps = listOf(
-        AppDef("Spotify", listOf(SPOTIFY), R.id.tileSpotify, listOf("spotify")),
+        AppDef("Spotify", listOf(SPOTIFY), null, listOf("spotify")),
         AppDef("Maps", listOf(MAPS), R.id.tileMaps, listOf("maps", "kaart", "navigatie")),
         AppDef("Flitsmeister", listOf("com.flitsmeister.fmnew", "nl.flitsmeister.android"), R.id.tileFlits,
             listOf("flitsmeister", "flits meister", "flitser")),
@@ -103,7 +102,6 @@ class MainActivity : Activity() {
     private var pendingCall: String? = null
     private var downloadId = -1L
     private var lastUpdateCheck = 0L
-    private var versionLabel = ""
 
     // Terugknop pas weghalen als het autoscherm echt in beeld blijft.
     // (Na een spraakopdracht wordt het scherm heel even 'hervat' terwijl de andere app al opent;
@@ -111,7 +109,11 @@ class MainActivity : Activity() {
     private val stopBubble = Runnable { stopService(Intent(this, BubbleService::class.java)) }
 
     private lateinit var clock: TextView
-    private lateinit var date: TextView
+    private lateinit var battery: TextView
+    private lateinit var flitsTile: View
+    private lateinit var flitsIcon: ImageView
+    private lateinit var flitsBig: TextView
+    private lateinit var flitsSmall: TextView
     private lateinit var trackTitle: TextView
     private lateinit var trackArtist: TextView
     private lateinit var albumArt: ImageView
@@ -133,16 +135,16 @@ class MainActivity : Activity() {
     private var currentSpeed: Int? = null
     private var limitFailed = false
 
-    // "Hey Golf"
-    private lateinit var wake: WakeWord
-    private var wakeRetries = 0
+    // Scherm alleen aan houden tijdens de rit; daarna mag het gewoon uit (accu)
+    private val carListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "car_connected") runOnUiThread { applyDriving() }
+    }
 
     // Nachtstand
     private var nightOn: Boolean? = null
 
     // Tabbladen
     private lateinit var pages: List<View>
-    private lateinit var tabs: List<View>
     private var currentTab = 0
     private lateinit var gestures: GestureDetector
 
@@ -150,7 +152,8 @@ class MainActivity : Activity() {
         override fun run() {
             val now = Date()
             clock.text = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
-            date.text = SimpleDateFormat("EEEE d MMMM", Locale("nl", "NL")).format(now) + versionLabel
+            showBattery()
+            showFlits()
             applyNight()
             handler.postDelayed(this, 10_000)
         }
@@ -170,14 +173,17 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
 
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         sessionManager = getSystemService(MediaSessionManager::class.java)
 
         clock = findViewById(R.id.clock)
-        date = findViewById(R.id.date)
+        battery = findViewById(R.id.battery)
+        flitsTile = findViewById(R.id.flitsTile)
+        flitsIcon = findViewById(R.id.flitsIcon)
+        flitsBig = findViewById(R.id.flitsBig)
+        flitsSmall = findViewById(R.id.flitsSmall)
         trackTitle = findViewById(R.id.trackTitle)
         trackArtist = findViewById(R.id.trackArtist)
         albumArt = findViewById(R.id.albumArt)
@@ -195,25 +201,24 @@ class MainActivity : Activity() {
         setupVoice()
         setupUpdates()
         setupTabs()
-        arrangeDrivePage()
         setupRouteSettings()
         handleListenExtra(intent)
         handleCarStart(intent)
-        versionLabel = try { "\nversie " + packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
+        findViewById<TextView>(R.id.versionInfo).text =
+            try { "Golf versie " + packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
+        prefs.registerOnSharedPreferenceChangeListener(carListener)
+        cleanupOldFiles()
         askPermissions()
     }
 
     /**
      * Eén keer alle toestemmingen vragen die nog ontbreken:
-     * carkit herkennen, snelheid en parkeerplek (locatie), en het belscherm (telefoon, oproeplijst).
+     * carkit herkennen, snelheid en parkeerplek (locatie), en spraak (microfoon, contacten).
      */
     private fun askPermissions() {
         val wanted = mutableListOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
-            Manifest.permission.READ_PHONE_STATE,
-            Manifest.permission.READ_CALL_LOG,
-            Manifest.permission.ANSWER_PHONE_CALLS,
             Manifest.permission.READ_CONTACTS,
             Manifest.permission.RECORD_AUDIO,
         )
@@ -235,11 +240,14 @@ class MainActivity : Activity() {
         visible = true
         handler.removeCallbacks(stopBubble)
         handler.postDelayed(stopBubble, 1200)
+        checkCarKit()
+        applyDriving()
         startLocation()
+        MediaListener.onFlitsChanged = { showFlits() }
+        showFlits()
         refreshCarTile()
         refreshSettingsInfo()
         applyNight()
-        wake.start()
         handler.post(clockTick)
         connectMedia()
         hideSystemBars()
@@ -252,8 +260,90 @@ class MainActivity : Activity() {
         handler.removeCallbacks(stopBubble)
         visible = false
         stopLocation()
-        wake.stop()
+        MediaListener.onFlitsChanged = null
         cancelListening()
+    }
+
+    /** Terugknop van de telefoon: eerst terug naar het hoofdscherm. */
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (currentTab != 0) showTab(0) else moveTaskToBack(true)
+    }
+
+    private fun inCar() = prefs.getBoolean("car_connected", false)
+
+    /** Controleert of de carkit echt verbonden is, voor als de telefoon het (los)koppelen niet doorgaf. */
+    private fun checkCarKit() {
+        val out = getSystemService(AudioManager::class.java).getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .filter { it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP }
+        val wanted = prefs.getString("car_bt_name", null) ?: CarConnectReceiver.DEFAULT_CAR_NAME
+        val connected = out.any { it.productName?.toString()?.trim().equals(wanted.trim(), ignoreCase = true) }
+        val justConnected = System.currentTimeMillis() - prefs.getLong("car_start_time", 0L) < 30_000
+        if (connected && !inCar()) prefs.edit().putBoolean("car_connected", true).apply()
+        else if (out.isEmpty() && inCar() && !justConnected) prefs.edit().putBoolean("car_connected", false).apply()
+    }
+
+    /** Tijdens de rit blijft het scherm aan. Is de carkit los, dan gaat het scherm vanzelf uit en stopt de gps. */
+    private fun applyDriving() {
+        if (inCar()) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (visible) startLocation()
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (locating) stopLocation()
+        }
+    }
+
+    /** Het spraakmodel van "Hey Golf" (40 MB) is niet meer nodig. */
+    private fun cleanupOldFiles() {
+        Thread {
+            try {
+                filesDir.listFiles()?.filter { it.name.startsWith("vosk-model") }?.forEach { it.deleteRecursively() }
+            } catch (ignored: Exception) { }
+        }.start()
+    }
+
+    private fun showBattery() {
+        val i = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return
+        val level = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+        val scale = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+        if (level < 0 || scale <= 0) return
+        val pct = level * 100 / scale
+        battery.text = "Accu $pct%"
+        battery.setTextColor(if (pct <= 20) 0xFFFF6B5E.toInt() else getColor(R.color.muted))
+    }
+
+    // ---------- Flitsmeister op het hoofdscherm ----------
+
+    private fun showFlits() {
+        val alert = MediaListener.flits()
+        val warning = alert?.isWarning == true
+        when {
+            !hasNotificationAccess() -> {
+                flitsBig.text = "Flitsmeister"
+                flitsSmall.text = "Tik onderaan op de oranje tekst om dit aan te zetten"
+            }
+            alert == null -> {
+                flitsBig.text = "Flitsmeister"
+                flitsSmall.text = "Geen melding. Staat hij aan?"
+            }
+            warning -> {
+                val big = alert.distance ?: alert.lines.first()
+                flitsBig.text = big
+                flitsSmall.text = alert.lines.filter { it != big }.distinct().take(2).joinToString(", ")
+            }
+            else -> {
+                flitsBig.text = "Flitsmeister"
+                flitsSmall.text = alert.lines.firstOrNull { !it.equals("Flitsmeister", true) } ?: "Staat aan"
+            }
+        }
+        val ink = getColor(if (warning) R.color.amber_ink else R.color.fg)
+        flitsTile.setBackgroundResource(if (warning) R.drawable.bg_warning else R.drawable.bg_card)
+        flitsIcon.setColorFilter(ink)
+        flitsBig.setTextColor(ink)
+        flitsBig.setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, if (warning && alert?.distance != null) 48f else 26f)
+        flitsSmall.setTextColor(if (warning) ink else getColor(R.color.muted))
+        flitsSmall.maxLines = if (warning) 1 else 2
     }
 
     override fun onDestroy() {
@@ -262,6 +352,7 @@ class MainActivity : Activity() {
         controller?.unregisterCallback(mediaCallback)
         tts?.shutdown()
         recognizer?.destroy()
+        prefs.unregisterOnSharedPreferenceChangeListener(carListener)
         releaseFocus()
         choiceDialog?.dismiss()
         try { unregisterReceiver(downloadDone) } catch (ignored: Exception) { }
@@ -286,8 +377,8 @@ class MainActivity : Activity() {
 
     private fun setupTiles() {
         for (app in apps) {
-            val tile = findViewById<View>(app.tileId)
-            tile.findViewById<TextView>(R.id.tileLabel).text = app.label
+            val tile = findViewById<View>(app.tileId ?: continue)
+            tile.contentDescription = app.label
             val intent = launchIntentFor(app)
             val pkg = intent?.component?.packageName ?: intent?.`package`
             if (pkg != null) {
@@ -300,6 +391,8 @@ class MainActivity : Activity() {
             }
             tile.setOnClickListener { openApp(app) }
         }
+        flitsTile.setOnClickListener { apps.firstOrNull { it.label == "Flitsmeister" }?.let { openApp(it) } }
+        albumArt.setOnClickListener { apps.firstOrNull { it.label == "Spotify" }?.let { openApp(it) } }
     }
 
     @Suppress("DEPRECATION")
@@ -479,7 +572,6 @@ class MainActivity : Activity() {
             }
             albumArt.setImageResource(R.drawable.ic_music)
             btnPlay.setImageResource(R.drawable.ic_play)
-            syncMini()
             return
         }
         trackTitle.text = meta.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Onbekend nummer"
@@ -489,15 +581,6 @@ class MainActivity : Activity() {
             ?: meta.getBitmap(MediaMetadata.METADATA_KEY_ART)
         if (art != null) albumArt.setImageBitmap(art) else albumArt.setImageResource(R.drawable.ic_music)
         btnPlay.setImageResource(if (isPlaying()) R.drawable.ic_pause else R.drawable.ic_play)
-        syncMini()
-    }
-
-    /** Het kleine muziekblok op het tabblad Rijden volgt het grote. */
-    private fun syncMini() {
-        findViewById<TextView>(R.id.miniTitle).text = trackTitle.text
-        findViewById<TextView>(R.id.miniArtist).text = trackArtist.text
-        findViewById<ImageView>(R.id.miniArt).setImageDrawable(albumArt.drawable?.constantState?.newDrawable(resources) ?: albumArt.drawable)
-        findViewById<ImageButton>(R.id.miniPlay).setImageResource(if (isPlaying()) R.drawable.ic_pause else R.drawable.ic_play)
     }
 
     private fun isPlaying() = controller?.playbackState?.state == PlaybackState.STATE_PLAYING
@@ -513,8 +596,6 @@ class MainActivity : Activity() {
         findViewById<ImageButton>(R.id.btnNext).setOnClickListener {
             controller?.transportControls?.skipToNext() ?: sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
         }
-        findViewById<ImageButton>(R.id.miniPlay).setOnClickListener { btnPlay.performClick() }
-        findViewById<ImageButton>(R.id.miniNext).setOnClickListener { findViewById<ImageButton>(R.id.btnNext).performClick() }
         btnPlay.setOnClickListener {
             val c = controller
             when {
@@ -552,11 +633,6 @@ class MainActivity : Activity() {
             override fun onError(utteranceId: String?) { handler.post { spoken(utteranceId) } }
         })
         findViewById<ImageButton>(R.id.btnMic).setOnClickListener { if (listening) cancelListening() else startListening() }
-        wake = WakeWord(
-            this,
-            onWake = { if (visible) answerWake() },
-            onStatus = { msg -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show() },
-        )
         setupVoicePanel()
         loadContactNames()
     }
@@ -584,10 +660,6 @@ class MainActivity : Activity() {
 
     private fun spoken(id: String?) {
         when (id) {
-            "wake" -> if (pendingWakeListen) {
-                pendingWakeListen = false
-                startListening()
-            }
             "say" -> if (!listening && tts?.isSpeaking != true) releaseFocus()
             "ask" -> if (pendingChoice != null) startListening()
         }
@@ -628,6 +700,7 @@ class MainActivity : Activity() {
         Toast.makeText(this, text, Toast.LENGTH_SHORT).show()
         holdFocus(pauseMusic = false)
         speak(text, "say")
+        TestLog.add(this, "GOLF zei: $text")
     }
 
     /** Muziekopdrachten pas uitvoeren nadat het geluid is teruggegeven. */
@@ -640,7 +713,12 @@ class MainActivity : Activity() {
 
     private var recognizer: SpeechRecognizer? = null
     private var listening = false
-    private var pendingWakeListen = false
+
+    // Voor de microfoontest en het testlogboek
+    private var testMode = false
+    private var lastPartial = ""
+    private var loudest = -99f
+    private var listenStart = 0L
     private var contactNames: List<String> = emptyList()
     private lateinit var voicePanel: TextView
 
@@ -648,7 +726,7 @@ class MainActivity : Activity() {
         if (listening) {
             recognizer?.cancel()
             endListening()
-            say("Sorry, dat verstond ik niet")
+            heardNothing("te lang gewacht")
         }
     }
 
@@ -665,7 +743,7 @@ class MainActivity : Activity() {
             setOnClickListener { cancelListening() }
         }
         val lp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply {
-            setMargins((20 * d).toInt(), 0, (20 * d).toInt(), (92 * d).toInt())
+            setMargins((20 * d).toInt(), 0, (20 * d).toInt(), (112 * d).toInt())
         }
         findViewById<FrameLayout>(android.R.id.content).addView(voicePanel, lp)
     }
@@ -693,13 +771,15 @@ class MainActivity : Activity() {
             return
         }
         tts?.stop()
-        wake.stop()
         holdFocus(pauseMusic = true)
         listening = true
         showVoice("Luisteren…")
         handler.removeCallbacks(listenTimeout)
         handler.postDelayed(listenTimeout, 12_000)
-        // Even wachten tot "Hey Golf" de microfoon heeft losgelaten
+        lastPartial = ""
+        loudest = -99f
+        listenStart = System.currentTimeMillis()
+        // Even wachten tot de muziek echt stil is
         handler.postDelayed({ if (listening) beginRecognizer() }, 350)
     }
 
@@ -708,25 +788,29 @@ class MainActivity : Activity() {
         r.setRecognitionListener(object : android.speech.RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { showVoice("Zeg het maar…") }
             override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onRmsChanged(rmsdB: Float) { if (rmsdB > loudest) loudest = rmsdB }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() { showVoice("Even denken…") }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
             override fun onPartialResults(partial: Bundle?) {
                 partial?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    ?.takeIf { it.isNotBlank() }?.let { showVoice(it) }
+                    ?.takeIf { it.isNotBlank() }?.let { lastPartial = it; showVoice(it) }
             }
             override fun onResults(results: Bundle?) {
                 if (!listening) return
                 val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty().filter { it.isNotBlank() }
                 endListening()
-                if (list.isEmpty()) say("Sorry, dat verstond ik niet") else handleCommand(list.first(), list)
+                if (list.isEmpty()) heardNothing("leeg antwoord") else heard(list)
             }
             override fun onError(error: Int) {
                 if (!listening) return
                 endListening()
-                if (error == SpeechRecognizer.ERROR_CLIENT) releaseFocus()
-                else say("Sorry, dat verstond ik niet")
+                when {
+                    // Wel tekst gehoord maar geen eindantwoord: die tekst niet weggooien
+                    lastPartial.isNotBlank() -> heard(listOf(lastPartial))
+                    error == SpeechRecognizer.ERROR_CLIENT -> { testMode = false; releaseFocus() }
+                    else -> heardNothing("fout $error")
+                }
             }
         })
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -752,11 +836,68 @@ class MainActivity : Activity() {
         listening = false
         handler.removeCallbacks(listenTimeout)
         voicePanel.visibility = View.GONE
-        if (visible) handler.postDelayed({ if (visible && !listening) wake.start() }, 1500)
+    }
+
+    private fun loudness() = "volume ${if (loudest < -90) "onbekend" else String.format(Locale.US, "%.1f", loudest)}, " +
+            "${(System.currentTimeMillis() - listenStart) / 1000} s, ${currentSpeed ?: 0} km/u"
+
+    private fun heard(list: List<String>) {
+        TestLog.add(this, "SPRAAK gehoord: ${list.joinToString(" | ")} (${loudness()})")
+        if (testMode) finishVoiceTest(list.first()) else handleCommand(list.first(), list)
+    }
+
+    private fun heardNothing(reason: String) {
+        TestLog.add(this, "SPRAAK niets verstaan: $reason (${loudness()})")
+        if (testMode) finishVoiceTest(null) else say("Sorry, dat verstond ik niet")
+    }
+
+    /** Microfoontest: laat alleen zien wat Golf hoorde en voert niets uit. */
+    private fun startVoiceTest() {
+        if (listening) return
+        testMode = true
+        startListening()
+        if (!listening && SpeechRecognizer.isRecognitionAvailable(this)) testMode = false
+    }
+
+    private fun finishVoiceTest(text: String?) {
+        testMode = false
+        releaseFocus()
+        val b = AlertDialog.Builder(this).setTitle("Microfoontest")
+        if (text == null) {
+            b.setMessage("Ik hoorde niets. Praat iets harder of houd de telefoon dichterbij en probeer het nog eens.")
+                .setPositiveButton("Oké", null)
+        } else {
+            b.setMessage("Ik hoorde:\n\n\"$text\"\n\nKlopt dat?")
+                .setPositiveButton("Ja") { _, _ -> TestLog.add(this, "MICROFOONTEST klopte") }
+                .setNegativeButton("Nee") { _, _ -> TestLog.add(this, "MICROFOONTEST klopte niet") }
+        }
+        b.show()
+    }
+
+    private fun showTestLog() {
+        val text = TestLog.read(this)
+        val pad = (18 * resources.displayMetrics.density).toInt()
+        val view = TextView(this).apply {
+            this.text = text.ifBlank { "Nog leeg. Rijd een keer met Flitsmeister aan en geef een paar spraakopdrachten." }
+            textSize = 13f
+            setTextIsSelectable(true)
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+        val scroll = android.widget.ScrollView(this).apply { addView(view) }
+        val b = AlertDialog.Builder(this).setTitle("Testlogboek").setView(scroll).setNegativeButton("Sluiten", null)
+        if (text.isNotBlank()) {
+            b.setPositiveButton("Delen") { _, _ ->
+                startActivity(Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Testlogboek delen"))
+            }
+            b.setNeutralButton("Wissen") { _, _ -> TestLog.clear(this) }
+        }
+        b.show()
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun cancelListening() {
-        pendingWakeListen = false
+        testMode = false
         if (!listening) return
         try { recognizer?.cancel() } catch (ignored: Exception) { }
         endListening()
@@ -782,18 +923,8 @@ class MainActivity : Activity() {
         if (requestCode == REQ_SPEECH) {
             val list = if (resultCode == RESULT_OK)
                 data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty().filter { it.isNotBlank() } else emptyList()
-            if (list.isNotEmpty()) handleCommand(list.first(), list) else releaseFocus()
+            if (list.isNotEmpty()) heard(list) else { testMode = false; releaseFocus() }
         }
-    }
-
-    /** Na "Hey Golf": muziek even stil, duidelijk "Ja?" zeggen en dan luisteren. */
-    private fun answerWake() {
-        wakeRetries = 0
-        holdFocus(pauseMusic = true)
-        pendingWakeListen = true
-        handler.postDelayed({ speak("Ja?", "wake") }, 250)
-        // Vangnet als de spraak niet afspeelt
-        handler.postDelayed({ spoken("wake") }, 2200)
     }
 
     private fun cleanCommand(raw: String) = raw.lowercase(Locale("nl", "NL")).trim().trimEnd('.', '!', '?')
@@ -979,7 +1110,6 @@ class MainActivity : Activity() {
     }
 
     private fun dial(name: String, number: String) {
-        prefs.edit().putString("last_called_name", name).putString("last_called_number", number).apply()
         say("Ik bel $name")
         val uri = Uri.parse("tel:" + Uri.encode(number))
         val call = if (hasPerm(Manifest.permission.CALL_PHONE)) Intent(Intent.ACTION_CALL, uri) else Intent(Intent.ACTION_DIAL, uri)
@@ -991,7 +1121,6 @@ class MainActivity : Activity() {
         if (requestCode == REQ_PERMS) {
             startLocation()
             loadContactNames()
-            if (visible) wake.start()
             return
         }
         if (requestCode != REQ_CONTACTS) return
@@ -1283,7 +1412,7 @@ class MainActivity : Activity() {
         if (locating || !hasPerm(Manifest.permission.ACCESS_FINE_LOCATION)) return
         try {
             getSystemService(LocationManager::class.java)
-                .requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locationListener, Looper.getMainLooper())
+                .requestLocationUpdates(LocationManager.GPS_PROVIDER, 2000L, 0f, locationListener, Looper.getMainLooper())
             locating = true
         } catch (ignored: Exception) { }
     }
@@ -1292,6 +1421,9 @@ class MainActivity : Activity() {
         if (!locating) return
         try { getSystemService(LocationManager::class.java).removeUpdates(locationListener) } catch (ignored: Exception) { }
         locating = false
+        currentSpeed = null
+        speedValue.text = "–"
+        colorSpeed()
     }
 
     private fun onLocation(loc: Location) {
@@ -1422,19 +1554,12 @@ class MainActivity : Activity() {
     private fun setupTabs() {
         pages = listOf(
             findViewById(R.id.pageDrive),
-            findViewById(R.id.mediaCard),
-            findViewById(R.id.pageApps),
             findViewById(R.id.pagePlaces),
             findViewById(R.id.pageSettings),
         )
-        tabs = listOf(
-            findViewById(R.id.tabDrive),
-            findViewById(R.id.tabMusic),
-            findViewById(R.id.tabApps),
-            findViewById(R.id.tabPlaces),
-            findViewById(R.id.tabSettings),
-        )
-        tabs.forEachIndexed { i, tab -> tab.setOnClickListener { showTab(i) } }
+        findViewById<View>(R.id.btnPlaces).setOnClickListener { showTab(if (currentTab == 1) 0 else 1) }
+        findViewById<View>(R.id.btnSettings).setOnClickListener { showTab(if (currentTab == 2) 0 else 2) }
+        findViewById<View>(R.id.backToDrive).setOnClickListener { showTab(0) }
 
         // Vegen naar links of rechts wisselt van tabblad
         gestures = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
@@ -1448,8 +1573,7 @@ class MainActivity : Activity() {
                 return true
             }
         })
-        currentTab = prefs.getInt("tab", 0).coerceIn(0, pages.size - 1)
-        showTab(currentTab, animate = false)
+        showTab(0, animate = false)
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -1460,7 +1584,6 @@ class MainActivity : Activity() {
     private fun showTab(index: Int, animate: Boolean = true) {
         val from = currentTab
         currentTab = index
-        prefs.edit().putInt("tab", index).apply()
         pages.forEachIndexed { i, page ->
             if (i == index) {
                 page.visibility = View.VISIBLE
@@ -1479,34 +1602,10 @@ class MainActivity : Activity() {
         }
         val active = getColor(R.color.amber)
         val idle = getColor(R.color.muted)
-        val ids = listOf(
-            R.id.tabDriveIcon to R.id.tabDriveLabel,
-            R.id.tabMusicIcon to R.id.tabMusicLabel,
-            R.id.tabAppsIcon to R.id.tabAppsLabel,
-            R.id.tabPlacesIcon to R.id.tabPlacesLabel,
-            R.id.tabSettingsIcon to R.id.tabSettingsLabel,
-        )
-        ids.forEachIndexed { i, (icon, label) ->
-            val c = if (i == index) active else idle
-            findViewById<ImageView>(icon).setColorFilter(c)
-            findViewById<TextView>(label).setTextColor(c)
-        }
-    }
-
-    /** Liggend: snelheid en muziek naast elkaar. Staand: onder elkaar. */
-    private fun arrangeDrivePage() {
-        val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val page = findViewById<LinearLayout>(R.id.pageDrive)
-        page.orientation = if (landscape) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        val gap = (12 * resources.displayMetrics.density).toInt()
-        val speed = findViewById<View>(R.id.speedCard)
-        val mini = findViewById<View>(R.id.miniPlayer)
-        speed.layoutParams = if (landscape) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-            else LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1.3f)
-        mini.layoutParams = (if (landscape) LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
-            else LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)).apply {
-            if (landscape) marginStart = gap else topMargin = gap
-        }
+        findViewById<ImageView>(R.id.btnPlaces).setColorFilter(if (index == 1) active else idle)
+        findViewById<ImageView>(R.id.btnSettings).setColorFilter(if (index == 2) active else idle)
+        findViewById<View>(R.id.backToDrive).visibility = if (index == 0) View.GONE else View.VISIBLE
+        battery.visibility = if (index == 0) View.VISIBLE else View.GONE
     }
 
     // ---------- Instappen: Flitsmeister op de achtergrond en muziek aan ----------
@@ -1641,6 +1740,8 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.tomtomSettings).setOnClickListener { editTomTomKey() }
         findViewById<View>(R.id.carBtSettings).setOnClickListener { chooseCarBluetooth() }
         findViewById<View>(R.id.startAppsSettings).setOnClickListener { chooseStartApps() }
+        findViewById<View>(R.id.voiceTest).setOnClickListener { startVoiceTest() }
+        findViewById<View>(R.id.testLog).setOnClickListener { showTestLog() }
         refreshSettingsInfo()
     }
 

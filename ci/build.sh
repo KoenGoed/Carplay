@@ -10,6 +10,7 @@ if ! gradle assembleDebug --no-daemon 2>&1 | tee build.log; then
   exit 1
 fi
 set -e
+[ "${1:-}" = "alleen-bouwen" ] && exit 0
 cp app/build/outputs/apk/debug/app-debug.apk Autoscherm.apk
 NOTES="$(cat WIJZIGINGEN.txt 2>/dev/null || echo 'Nieuwe versie')"
 gh release create "v${GITHUB_RUN_NUMBER}" Autoscherm.apk \

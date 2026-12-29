@@ -16,6 +16,8 @@ permissions:
 
 jobs:
   build:
+    # Alleen main wordt een update op de telefoon
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,3 +33,38 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: bash ci/build.sh
+
+  # Testversie (andere branch): bouwen, starten op een nagemaakte telefoon en schermfoto's maken
+  schermtest:
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Testversie bouwen
+        run: |
+          # Laat testmeldingen vanaf de computer meetellen als Flitsmeister
+          sed -i 's/FLITS = "flitsmeister"/FLITS = "com.android.shell"/' app/src/main/java/nl/koen/autoscherm/MediaListener.kt
+          bash ci/build.sh alleen-bouwen
+      - name: Emulator versnellen
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          script: bash ci/schermtest.sh
+      - name: Resultaat bewaren
+        if: always()
+        run: |
+          cd schermtest && git init -q -b schermtest && git add -A
+          git -c user.name=ci -c user.email=ci@localhost commit -q -m "Schermtest"
+          git push -q -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" schermtest

@@ -6,7 +6,7 @@ rond knopje met een autootje. Tik erop en je bent terug.
 
 ## Spraakopdrachten
 
-Tik op de oranje microfoon, of houd het zwevende autoknopje lang ingedrukt. Voorbeelden:
+Tik op de witte microfoonknop onderaan, of houd het zwevende autoknopje lang ingedrukt. Voorbeelden:
 
 - "bel mama", "bel Jan"
 - "open Flitsmeister", "zet WhatsApp aan", "Spotify"

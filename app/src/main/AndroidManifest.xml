@@ -13,9 +13,6 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
-    <uses-permission android:name="android.permission.READ_CALL_LOG" />
-    <uses-permission android:name="android.permission.ANSWER_PHONE_CALLS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- Nodig om Spotify, Maps, Flitsmeister en WhatsApp te kunnen vinden en openen -->
@@ -60,14 +57,14 @@
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:screenOrientation="fullUser">
+            android:screenOrientation="userPortrait">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
-        <!-- Geeft de app toegang tot de muziekbediening van Spotify -->
+        <!-- Geeft de app toegang tot de muziekbediening van Spotify en de melding van Flitsmeister -->
         <service
             android:name=".MediaListener"
             android:exported="true"
@@ -77,24 +74,6 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
-
-        <!-- Groot belscherm -->
-        <activity
-            android:name=".CallActivity"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:showWhenLocked="true"
-            android:taskAffinity="nl.koen.autoscherm.call"
-            android:turnScreenOn="true" />
-
-        <receiver
-            android:name=".PhoneStateReceiver"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.PHONE_STATE" />
-            </intent-filter>
-        </receiver>
 
         <!-- Opent het autoscherm als de telefoon met de carkit verbindt, onthoudt parkeerplek bij loskoppelen -->
         <receiver

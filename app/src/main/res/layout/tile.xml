@@ -1,27 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@drawable/bg_tile"
+    android:background="@drawable/bg_tile_dark"
     android:clickable="true"
     android:focusable="true"
-    android:foreground="?android:attr/selectableItemBackground"
-    android:gravity="center"
-    android:orientation="vertical"
-    android:padding="8dp">
+    android:foreground="?android:attr/selectableItemBackground">
 
     <ImageView
         android:id="@+id/tileIcon"
-        android:layout_width="52dp"
-        android:layout_height="52dp"
+        android:layout_width="50dp"
+        android:layout_height="50dp"
+        android:layout_gravity="center"
         android:importantForAccessibility="no" />
-
-    <TextView
-        android:id="@+id/tileLabel"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:textColor="@color/fg"
-        android:textSize="15sp"
-        android:textStyle="bold" />
-</LinearLayout>
+</FrameLayout>
