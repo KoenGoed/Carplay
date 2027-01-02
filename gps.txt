@@ -1,0 +1,20 @@
+      service: ProviderRequest[@+2s0ms, HIGH_ACCURACY, WorkSource{10192 nl.koen.autoscherm}]
+        10192/nl.koen.autoscherm/D244E936 Request[@+2s0ms HIGH_ACCURACY, WorkSource{10192 nl.koen.autoscherm}]
+      10192/nl.koen.autoscherm: min/max interval = 2s/2s, total/active/foreground duration = +1m52s653ms/+1m52s408ms/+1m52s419ms, locations = 43
+    01-02 14:03:25.057: gps provider +registration 10192/nl.koen.autoscherm/5685FDF0 -> Request[@+2s0ms HIGH_ACCURACY, WorkSource{10192 nl.koen.autoscherm}]
+    01-02 14:03:25.270: gps provider request = ProviderRequest[@+2s0ms, HIGH_ACCURACY, WorkSource{10192 nl.koen.autoscherm}]
+    01-02 14:03:36.304: gps provider -registration 10192/nl.koen.autoscherm/5685FDF0
+    01-02 14:03:36.309: gps provider +registration 10192/nl.koen.autoscherm/5685FDF0 -> Request[@+2s0ms HIGH_ACCURACY, WorkSource{10192 nl.koen.autoscherm}]
+    01-02 14:03:36.313: gps provider request = ProviderRequest[@+2s0ms, HIGH_ACCURACY, WorkSource{10192 nl.koen.autoscherm}]
+    01-02 14:03:49.046: gps provider -registration 10192/nl.koen.autoscherm/5685FDF0
+    01-02 14:03:49.321: gps provider +registration 10192/nl.koen.autoscherm/FC2709DE -> Request[@+2s0ms HIGH_ACCURACY, WorkSource{10192 nl.koen.autoscherm}]
+    01-02 14:03:49.325: gps provider request = ProviderRequest[@+2s0ms, HIGH_ACCURACY, WorkSource{10192 nl.koen.autoscherm}]
+    01-02 14:03:55.023: gps provider -registration 10192/nl.koen.autoscherm/FC2709DE
+    01-02 14:03:55.463: gps provider +registration 10192/nl.koen.autoscherm/9A005DB0 -> Request[@+2s0ms HIGH_ACCURACY, WorkSource{10192 nl.koen.autoscherm}]
+    01-02 14:03:55.464: gps provider request = ProviderRequest[@+2s0ms, HIGH_ACCURACY, WorkSource{10192 nl.koen.autoscherm}]
+    01-02 14:04:36.686: gps provider request = ProviderRequest[@+10m0s0ms, HIGH_ACCURACY, WorkSource{10192 nl.koen.autoscherm}]
+    01-02 14:04:36.707: gps provider -registration 10192/nl.koen.autoscherm/9A005DB0
+    01-02 14:04:37.979: gps provider +registration 10192/nl.koen.autoscherm/D244E936 -> Request[@+2s0ms HIGH_ACCURACY, WorkSource{10192 nl.koen.autoscherm}]
+    01-02 14:04:37.979: gps provider request = ProviderRequest[@+2s0ms, HIGH_ACCURACY, WorkSource{10192 nl.koen.autoscherm}]
+    01-02 14:04:48.582: gps provider delivered location[1] to 10192/nl.koen.autoscherm/D244E936
+    01-02 14:04:50.582: gps provider delivered location[1] to 10192/nl.koen.autoscherm/D244E936

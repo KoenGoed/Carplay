@@ -1,0 +1,8 @@
+- STREAM_MUSIC:
+   Muted: false
+   Muted Internally: false
+   Min: 0
+   Max: 15
+--
+   Volume Group: AUDIO_STREAM_MUSIC
+

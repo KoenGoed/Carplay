@@ -1,0 +1,3 @@
+buiten de rit (moet 0 zijn): 0
+tijdens de rit (moet 1 zijn): 1
+na de rit (moet 0 zijn): 0
