@@ -16,13 +16,18 @@ data class FlitsAlert(val lines: List<String>, val ongoing: Boolean, val at: Lon
     /** Afstand als die in de tekst staat, bijv. "600 m" (maar niet "80 km/u"). */
     val distance: String? = lines.firstNotNullOfOrNull { DISTANCE.find(it)?.value }
 
+    /** Flitsmeister vraagt dit pas als je er al voorbij bent, dus dat is geen waarschuwing. */
+    val question: Boolean = lines.any { QUESTION.containsMatchIn(it) }
+    val justPassed: Boolean get() = question && SystemClock.elapsedRealtime() - at < 60_000
+
     /** Echte waarschuwing, of alleen de vaste melding dat Flitsmeister aan staat? */
     val isWarning: Boolean
-        get() = SystemClock.elapsedRealtime() - at < 60_000 &&
+        get() = !question && SystemClock.elapsedRealtime() - at < 60_000 &&
                 (distance != null || (!ongoing && lines.any { KEYWORDS.containsMatchIn(it) }))
 
     companion object {
         private val DISTANCE = Regex("\\b\\d+(?:[.,]\\d+)?\\s?(?:km|meter|m)\\b(?!\\s?/)", RegexOption.IGNORE_CASE)
+        private val QUESTION = Regex("staat ie er nog|staat die er nog|klopt dit", RegexOption.IGNORE_CASE)
         private val KEYWORDS = Regex("flitser|controle|file|ongeval|ongeluk|incident|pech|object|traject|hulpdienst|spookrijder", RegexOption.IGNORE_CASE)
     }
 }
@@ -48,7 +53,9 @@ class MediaListener : NotificationListenerService() {
 
         /** De belangrijkste melding: eerst een echte waarschuwing, anders de nieuwste. */
         fun flits(): FlitsAlert? =
-            flitsByKey.values.filter { it.isWarning }.maxByOrNull { it.at } ?: flitsByKey.values.maxByOrNull { it.at }
+            flitsByKey.values.filter { it.isWarning }.maxByOrNull { it.at }
+                ?: flitsByKey.values.filter { it.justPassed }.maxByOrNull { it.at }
+                ?: flitsByKey.values.maxByOrNull { it.at }
 
         /** Drukt op "Afsluiten" in de navigatiemelding. Geeft false als dat niet lukte. */
         fun stopNavigation(): Boolean {
@@ -113,7 +120,7 @@ class MediaListener : NotificationListenerService() {
         e.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.forEach { out += it.toString() }
         n.tickerText?.let { out += it.toString() }
         for (rv in listOfNotNull(n.contentView, n.bigContentView, n.headsUpContentView)) collect(rv, out)
-        return out.map { it.trim() }.filter { it.isNotEmpty() }
+        return out.map { it.replace("\u00AD", "").trim() }.filter { it.isNotEmpty() }
     }
 
     private fun collect(rv: RemoteViews, out: MutableSet<String>) {
@@ -128,6 +135,28 @@ class MediaListener : NotificationListenerService() {
         if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i), out)
     }
 
+    private var detailsLogged = false
+
+    /** Hoe de melding zonder tekst is opgebouwd, om uit te zoeken of er toch iets uit te halen is. */
+    @Suppress("DEPRECATION")
+    private fun describe(n: Notification): String {
+        val shapes = listOf("klein" to n.contentView, "groot" to n.bigContentView, "boven" to n.headsUpContentView).mapNotNull { (name, rv) ->
+            rv ?: return@mapNotNull null
+            try {
+                val kinds = ArrayList<String>()
+                fun look(v: View) {
+                    kinds += v.javaClass.simpleName + (v.contentDescription?.let { "=$it" } ?: "") + ((v as? TextView)?.let { "'${it.text}'" } ?: "") + if (v.visibility == View.VISIBLE) "" else "(verborgen)"
+                    if (v is ViewGroup) for (i in 0 until v.childCount) look(v.getChildAt(i))
+                }
+                look(rv.apply(this, FrameLayout(this)))
+                "$name: ${kinds.take(25).joinToString(",")}"
+            } catch (e: Throwable) {
+                "$name: fout ${e.javaClass.simpleName} ${e.message?.take(80)}"
+            }
+        }
+        return "kanaal ${n.channelId}; velden ${n.extras.keySet().filter { n.extras.get(it) != null }.joinToString(",") { it.removePrefix("android.") }}; $shapes"
+    }
+
     /** Alleen loggen als de tekst echt anders is, of om de 10 seconden als alleen de afstand verandert. */
     private fun log(sbn: StatusBarNotification, lines: List<String>) {
         val text = lines.joinToString(" | ").ifEmpty { "(geen leesbare tekst)" }
@@ -136,6 +165,10 @@ class MediaListener : NotificationListenerService() {
         val last = lastLogged[sbn.key]
         if (last != null && last.first == shape && now - last.second < 10_000) return
         lastLogged[sbn.key] = shape to now
+        if (lines.isEmpty() && !detailsLogged) {
+            detailsLogged = true
+            TestLog.add(this, "FLITSMEISTER kenmerken: " + describe(sbn.notification))
+        }
         TestLog.add(this, "FLITSMEISTER [${if (sbn.isOngoing) "vast" else "los"}] $text")
     }
 }

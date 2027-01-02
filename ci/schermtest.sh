@@ -30,6 +30,8 @@ tap Instellen; shot 6-instellen
 tap Testlogboek; shot 7-testlogboek
 adb shell input keyevent 4; sleep 1; adb shell input keyevent 4; sleep 2; shot 8-terug
 tap "Spraakopdracht geven"; shot 9-spraak; sleep 14; shot 10-na-spraak
+# Volume: eerst harder tot het niet meer kan
+adb shell dumpsys audio | grep -A4 "STREAM_MUSIC" | head -8 > $O/volume.txt
 adb logcat -d -b crash > $O/crash.txt; adb logcat -d | grep -E "AndroidRuntime|$P" | tail -150 > $O/log.txt
 # Blijft het scherm alleen tijdens de rit aan?
 aan() { echo "$1: $(adb shell dumpsys window windows | sed -n "/Window #.*$P\/$P.MainActivity/,/Window #/p" | grep -c KEEP_SCREEN_ON)" >> $O/scherm-aan.txt; }

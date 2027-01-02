@@ -23,6 +23,7 @@ class CarConnectReceiver : BroadcastReceiver() {
         val action = intent.action
         if (action != BluetoothDevice.ACTION_ACL_CONNECTED && action != BluetoothDevice.ACTION_ACL_DISCONNECTED) return
         if (!isCarKit(context, intent)) return
+        SpeedVolume.reset()
 
         val prefs = context.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE)
 

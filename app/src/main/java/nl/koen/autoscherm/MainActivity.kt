@@ -332,9 +332,13 @@ class MainActivity : Activity() {
                 flitsBig.text = big
                 flitsSmall.text = alert.lines.filter { it != big }.distinct().take(2).joinToString(", ")
             }
+            alert.justPassed -> {
+                flitsBig.text = "Net gepasseerd"
+                flitsSmall.text = alert.lines.first()
+            }
             else -> {
                 flitsBig.text = "Flitsmeister"
-                flitsSmall.text = alert.lines.firstOrNull { !it.startsWith("Flitsmeister", true) } ?: "Staat aan, geen melding"
+                flitsSmall.text = if (alert.question) "Staat aan, geen melding" else alert.lines.firstOrNull { !it.startsWith("Flitsmeister", true) } ?: "Staat aan, geen melding"
             }
         }
         val ink = getColor(if (warning) R.color.amber_ink else R.color.fg)
@@ -645,6 +649,7 @@ class MainActivity : Activity() {
 
     /** pauseMusic = true: muziek pauzeert (tijdens luisteren). false: muziek wordt alleen zachter. */
     private fun holdFocus(pauseMusic: Boolean) {
+        SpeedVolume.busy = true
         if (focusRequest != null) return
         val req = AudioFocusRequest.Builder(
             if (pauseMusic) AudioManager.AUDIOFOCUS_GAIN_TRANSIENT else AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
@@ -658,6 +663,7 @@ class MainActivity : Activity() {
         restoreVolume()
         focusRequest?.let { getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) }
         focusRequest = null
+        SpeedVolume.busy = false
     }
 
     private fun spoken(id: String?) {
@@ -989,6 +995,13 @@ class MainActivity : Activity() {
             }
         }
 
+        // "Nee laat maar": niets doen
+        if (Understand.isNever(raw)) {
+            retried = false
+            say("Oké")
+            return
+        }
+
         val result = Understand(workName()).parse(alternatives)
         when {
             result == null -> { retried = false; say("Dat ken ik nog niet: $raw") }
@@ -1004,7 +1017,6 @@ class MainActivity : Activity() {
 
     private fun execute(command: Command) {
         TestLog.add(this, "GOLF doet: ${command.vraag}")
-        val audio = getSystemService(AudioManager::class.java)
         when (command) {
             Command.StopNavigation -> stopNavigation()
             Command.Pause -> music { controller?.transportControls?.pause() ?: sendMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE) }
@@ -1012,8 +1024,8 @@ class MainActivity : Activity() {
             Command.Next -> music { controller?.transportControls?.skipToNext() ?: sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT) }
             Command.Previous -> music { controller?.transportControls?.skipToPrevious() ?: sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS) }
             is Command.Repeat -> setRepeat(command.on)
-            Command.Louder -> music { repeat(3) { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI) } }
-            Command.Softer -> music { repeat(3) { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI) } }
+            Command.Louder -> music { changeVolume(true) }
+            Command.Softer -> music { changeVolume(false) }
             is Command.Night -> {
                 prefs.edit().putString("night_mode", command.mode).apply()
                 nightOn = null
@@ -1027,12 +1039,21 @@ class MainActivity : Activity() {
             Command.GoWork -> navigateSaved("dest_work", workName())
             is Command.GoTo -> { say("Route naar ${command.place}"); navigateTo(command.place) }
             is Command.Traffic -> tellTraffic(command.road, command.place)
+            is Command.Roadworks -> tellRoadworks(command.road, command.place)
             is Command.Distance -> tellDistance(command.place)
             is Command.OpenApp -> {
                 say("${command.label} wordt geopend")
                 apps.firstOrNull { it.label == command.label }?.let { openApp(it) }
             }
             is Command.PlaySearch -> playSearch(command.query)
+        }
+    }
+
+    private fun changeVolume(up: Boolean) {
+        when (SpeedVolume.nudge(this, up)) {
+            SpeedVolume.Result.AT_MAX -> say("Je telefoon staat al op het hardst. Zet je radio iets hoger.")
+            SpeedVolume.Result.BLOCKED -> say("Je telefoon houdt het volume tegen. Zet straks de volumelimiet uit in de instellingen van je telefoon.")
+            SpeedVolume.Result.OK -> Unit
         }
     }
 
@@ -1119,6 +1140,17 @@ class MainActivity : Activity() {
             }
             closed.firstOrNull()?.let { append(" Let op, er is een afsluiting" + (spot(it).takeIf { s -> s.isNotEmpty() }?.let { s -> " tussen $s" } ?: "") + ".") }
         }
+    }
+
+    private fun tellRoadworks(road: String?, place: String?) = askTomTom { key ->
+        val center = (if (place != null) TomTom.geocode(this, key, place) else startPoint(key)) ?: return@askTomTom "Ik kan $place niet vinden"
+        val works = TomTom.jams(key, center, if (road != null) 45.0 else 8.0)
+            .filter { it.works && (road == null || it.roads.any { r -> r.replace(" ", "").equals(road, true) }) }
+        val where = road?.let { "op de $it bij jou in de buurt" } ?: place?.let { "rond ${it.replaceFirstChar { c -> c.uppercase() }}" } ?: "bij jou in de buurt"
+        if (works.isEmpty()) return@askTomTom "Ik zie geen wegwerkzaamheden $where."
+        val spots = works.map { listOf(it.from, it.to).filter { t -> t.isNotEmpty() }.distinct().joinToString(" en ") }.filter { it.isNotEmpty() }.distinct().take(2)
+        (if (works.size == 1) "Er is op 1 plek wegwerk $where." else "Er is op ${works.size} plekken wegwerk $where.") +
+                if (spots.isEmpty()) "" else " Onder andere tussen " + spots.joinToString(", en tussen ") + "."
     }
 
     private fun tellDistance(place: String) = askTomTom { key ->
@@ -1333,8 +1365,8 @@ class MainActivity : Activity() {
         choiceDialog = AlertDialog.Builder(this)
             .setTitle("Wie wil je bellen?")
             .setAdapter(adapter) { _, which -> chooseContact(which) }
-            .setNegativeButton("Annuleren") { _, _ -> clearChoice(); releaseFocus() }
-            .setOnCancelListener { clearChoice(); releaseFocus() }
+            .setNegativeButton("Annuleren") { _, _ -> clearChoice(); cancelListening(); releaseFocus() }
+            .setOnCancelListener { clearChoice(); cancelListening(); releaseFocus() }
             .show()
         val name = spoken.replaceFirstChar { it.uppercase() }
         Toast.makeText(this, "Tik op een naam of zeg welke", Toast.LENGTH_SHORT).show()
@@ -1518,6 +1550,7 @@ class MainActivity : Activity() {
         val kmh = if (loc.hasSpeed()) Math.round(loc.speed * 3.6f) else null
         currentSpeed = if (kmh != null && kmh < 3) 0 else kmh
         speedValue.text = currentSpeed?.toString() ?: "–"
+        if (loc.hasSpeed()) SpeedVolume.onSpeed(this, loc.speed * 3.6f)
         maybeLookupLimit(loc)
         colorSpeed()
     }
@@ -1824,12 +1857,29 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.tomtomSettings).setOnClickListener { editTomTomKey() }
         findViewById<View>(R.id.carBtSettings).setOnClickListener { chooseCarBluetooth() }
         findViewById<View>(R.id.startAppsSettings).setOnClickListener { chooseStartApps() }
+        findViewById<View>(R.id.speedVolume).setOnClickListener { chooseSpeedVolume() }
         findViewById<View>(R.id.voiceTest).setOnClickListener { startVoiceTest() }
         findViewById<View>(R.id.testLog).setOnClickListener { showTestLog() }
         refreshSettingsInfo()
     }
 
+    private fun chooseSpeedVolume() {
+        AlertDialog.Builder(this)
+            .setTitle("Volume met snelheid")
+            .setMessage("Zet je radio vast op 13. Golf regelt het volume van je telefoon: in de stad zachter, op de snelweg voluit.\n\n" +
+                    "Zet je zelf harder of zachter, dan onthoudt Golf dat.")
+            .setPositiveButton(if (SpeedVolume.enabled(this)) "Uitzetten" else "Aanzetten") { _, _ ->
+                SpeedVolume.setEnabled(this, !SpeedVolume.enabled(this))
+                refreshSettingsInfo()
+            }
+            .setNeutralButton("Mijn bijstelling wissen") { _, _ -> SpeedVolume.clearOffset(this) }
+            .setNegativeButton("Sluiten", null)
+            .show()
+    }
+
     private fun refreshSettingsInfo() {
+        findViewById<TextView>(R.id.speedVolumeInfo).text =
+            if (SpeedVolume.enabled(this)) "Aan. Zet je radio vast op 13" else "Uit"
         val names = listOf("a", "b").filter { routeVia(it).isNotEmpty() }.map { routeName(it) }
         findViewById<TextView>(R.id.routeSettingsInfo).text =
             if (names.isEmpty()) "Nog niet ingesteld" else names.joinToString("  •  ")

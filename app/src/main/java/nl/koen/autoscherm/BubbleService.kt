@@ -32,7 +32,10 @@ import kotlin.math.abs
 class BubbleService : Service() {
 
     // Blijft de plek bijhouden terwijl je in Maps of Flitsmeister zit, voor de parkeerplek
-    private val locationListener = LocationListener { loc: Location -> LocationStore.saveLast(this, loc) }
+    private val locationListener = LocationListener { loc: Location ->
+        LocationStore.saveLast(this, loc)
+        if (loc.hasSpeed()) SpeedVolume.onSpeed(this, loc.speed * 3.6f)
+    }
     private var tracking = false
 
     private var windowManager: WindowManager? = null
@@ -102,7 +105,7 @@ class BubbleService : Service() {
         if (tracking || !inCar || !hasLocation()) return
         try {
             getSystemService(LocationManager::class.java)
-                .requestLocationUpdates(LocationManager.GPS_PROVIDER, 60_000L, 100f, locationListener, Looper.getMainLooper())
+                .requestLocationUpdates(LocationManager.GPS_PROVIDER, if (SpeedVolume.enabled(this)) 4_000L else 60_000L, if (SpeedVolume.enabled(this)) 0f else 100f, locationListener, Looper.getMainLooper())
             tracking = true
         } catch (ignored: Exception) { }
     }

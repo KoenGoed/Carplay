@@ -22,6 +22,7 @@ sealed class Command(val vraag: String) {
     data class GoTo(val place: String) : Command("Maps aanzetten naar $place")
     /** [road] zoals "A15", of [place], of allebei leeg voor de buurt waar je rijdt. */
     data class Traffic(val road: String?, val place: String?) : Command("de files " + (road?.let { "op de $it" } ?: place?.let { "bij $it" } ?: "in de buurt"))
+    data class Roadworks(val road: String?, val place: String?) : Command("de wegwerkzaamheden " + (road?.let { "op de $it" } ?: place?.let { "bij $it" } ?: "in de buurt"))
     data class Distance(val place: String) : Command("hoe ver $place is")
     data class OpenApp(val label: String) : Command("$label openen")
     data class PlaySearch(val query: String) : Command("$query afspelen")
@@ -52,6 +53,8 @@ class Understand(private val workName: String = "Werk") {
 
         fun isYes(raw: String) = Regex("\\b(ja|jawel|jazeker|klopt|precies|goed|inderdaad|doe|yes|jep|oke|graag)\\b").containsMatchIn(clean(raw)) && !isNo(raw)
         fun isNo(raw: String) = Regex("\\b(nee|neen|niet|no|fout|verkeerd|stop|laat|annuleer)\\b").containsMatchIn(clean(raw))
+
+        fun isNever(raw: String) = Regex("^(nee|nee laat maar|laat maar|niks|nee niks|annuleer|annuleren|nee stop|laat maar zitten)$").matches(clean(raw))
 
         private fun similarity(a: String, b: String): Double {
             var prev = IntArray(b.length + 1) { it }
@@ -116,11 +119,12 @@ class Understand(private val workName: String = "Werk") {
 
         // --- Files
         val traffic = has("files", "file", "vertraging", "verkeer", "druk", "filemelding", "opstopping", "ongeluk")
-        if (traffic > 0 && toward == null) {
+        val works = has("wegwerkzaamheden", "werkzaamheden", "wegwerk", "wegopbreking")
+        if ((traffic > 0 || works > 0) && toward == null) {
             val road = Regex("\\b([an]) ?(\\d{1,3})\\b").find(t)?.let { it.groupValues[1].uppercase() + it.groupValues[2] }
             val place = if (road != null) null else after("\\b(?:in|bij|rond|rondom|op) (?:de |het )?(.+)$")?.takeIf { !it.startsWith("buurt") && !it.startsWith("weg") }
             val score = if (road != null || place != null) 0.96 else if (words.size <= 5) 0.88 else 0.65
-            return Command.Traffic(road, place) to score * traffic
+            return if (works > 0) Command.Roadworks(road, place) to score * works else Command.Traffic(road, place) to score * traffic
         }
 
         // --- Hoe ver, hoe lang rijden, waar ligt

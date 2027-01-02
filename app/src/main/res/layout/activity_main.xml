@@ -171,6 +171,18 @@
         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="›" android:textColor="@color/muted" android:textSize="30sp"/>
     </LinearLayout>
             
+    <LinearLayout android:id="@+id/speedVolume" android:layout_width="match_parent" android:layout_height="76dp" android:layout_marginBottom="10dp"
+        android:background="@drawable/bg_tile" android:clickable="true" android:focusable="true"
+        android:foreground="?android:attr/selectableItemBackground" android:gravity="center_vertical" android:orientation="horizontal"
+        android:paddingStart="20dp" android:paddingEnd="20dp">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Volume met snelheid"
+                android:textColor="@color/fg" android:textSize="19sp" android:textStyle="bold"/>
+            <TextView android:id="@+id/speedVolumeInfo" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:ellipsize="end" android:maxLines="1" android:text="Aan" android:textColor="@color/muted" android:textSize="14sp"/>
+        </LinearLayout>
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="›" android:textColor="@color/muted" android:textSize="30sp"/>
+    </LinearLayout>
     <LinearLayout android:id="@+id/voiceTest" android:layout_width="match_parent" android:layout_height="76dp" android:layout_marginBottom="10dp"
         android:background="@drawable/bg_tile" android:clickable="true" android:focusable="true"
         android:foreground="?android:attr/selectableItemBackground" android:gravity="center_vertical" android:orientation="horizontal"
@@ -203,9 +215,9 @@
 
     <!-- Onderbalk: apps en spraak -->
     <LinearLayout android:layout_width="match_parent" android:layout_height="82dp" android:layout_marginTop="12dp" android:orientation="horizontal">
+        <ImageButton android:id="@+id/btnMic" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginEnd="10dp" android:background="@drawable/bg_mic" android:contentDescription="Spraakopdracht geven" android:padding="21dp" android:scaleType="fitCenter" android:src="@drawable/ic_mic"/>
         <include android:id="@+id/tileMaps" layout="@layout/tile" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginEnd="10dp"/>
         <include android:id="@+id/tileFlits" layout="@layout/tile" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginEnd="10dp"/>
-        <include android:id="@+id/tileWhatsapp" layout="@layout/tile" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:layout_marginEnd="10dp"/>
-        <ImageButton android:id="@+id/btnMic" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:background="@drawable/bg_mic" android:contentDescription="Spraakopdracht geven" android:padding="21dp" android:scaleType="fitCenter" android:src="@drawable/ic_mic"/>
+        <include android:id="@+id/tileWhatsapp" layout="@layout/tile" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"/>
     </LinearLayout>
 </LinearLayout>

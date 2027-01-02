@@ -1,7 +1,6 @@
 Nieuw in deze versie:
-- Golf begrijpt gewone zinnen, zoals "kun je mama even bellen" of "snelste rit naar huis".
-- Wacht tot de balk oranje wordt en "Praat nu" zegt. In de auto hoor je dan ook een piepje.
-- Twijfelt Golf, dan vraagt hij "Bedoel je ...?" en kun je ja of nee zeggen.
-- Verstaat hij niets, dan luistert hij vanzelf nog een keer.
-- Nieuw: "files op de A15", "files in Oostvoorne", "hoe ver is Brielle", "nummer op repeat".
-- Opgelost: "in 0 minuten thuis" en Maps die dan vanzelf openging.
+- Het volume gaat nu mee met je snelheid. Zet je radio vast op 13. Zet je zelf harder of zachter, dan onthoudt Golf dat.
+- "Harder" en "zachter" maken een grotere stap. Kan het niet harder, dan zegt Golf waarom.
+- De microfoon staat nu vooraan, daarna Maps, Flitsmeister en WhatsApp.
+- Nieuw: "waar zijn wegwerkzaamheden". En "nee laat maar" wordt begrepen.
+- Flitsmeister-tegel: laat zien wat je net gepasseerd bent.

@@ -40,6 +40,20 @@ class UnderstandTest {
         assertNull(u.parse(listOf("is in Oostvoorne", "in Oostvoorne", "dus in Oostvoorne")))
     }
 
+    @Test fun logboekRitten() {
+        sure(Command.Louder, "Zet muziek harder")
+        sure(Command.Louder, "Zet muziek beetje harder")
+        sure(Command.Softer, "Zet muziek zachter")
+        sure(Command.Call("marit", emptyList()), "Bel Marit")
+        sure(Command.Traffic("A1", null), "files op de A1 | op de A1 | is op de A1 | dus op de A1")
+        sure(Command.Traffic(null, null), "files | en files")
+        sure(Command.Roadworks(null, null), "Waar zijn wegwerkzaamheden | maar zijn wegwerkzaamheden")
+        sure(Command.Roadworks("A15", null), "werkzaamheden op de A15")
+        sure(Command.GoTo("albert heijn"), "route naar Albert Heijn | groeten naar Albert Heijn | route naar albertink")
+        assertTrue(Understand.isNever("nee laat maar"))
+        assertTrue(!Understand.isNever("nee zet de muziek uit"))
+    }
+
     @Test fun gewoneZinnen() {
         sure(Command.Call("mama"), "kun je mama even bellen")
         sure(Command.Call("mama"), "bel mama")

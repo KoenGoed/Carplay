@@ -15,7 +15,7 @@ object TomTom {
     data class Point(val lat: Double, val lon: Double)
     /** [usualSeconds] = reistijd zonder files. */
     data class Route(val seconds: Int, val delaySeconds: Int, val usualSeconds: Int, val meters: Int)
-    data class Jam(val from: String, val to: String, val delaySeconds: Int, val roads: List<String>, val closed: Boolean)
+    data class Jam(val from: String, val to: String, val delaySeconds: Int, val roads: List<String>, val closed: Boolean, val works: Boolean)
 
     class HttpError(val code: Int) : Exception("TomTom gaf code $code")
 
@@ -92,10 +92,11 @@ object TomTom {
             val p = list.optJSONObject(i)?.optJSONObject("properties") ?: continue
             val delay = p.optInt("delay", 0)
             val closed = p.optInt("iconCategory") == 8
-            if (delay < 60 && !closed) continue
+            val works = p.optInt("iconCategory") == 9
+            if (delay < 60 && !closed && !works) continue
             val roads = p.optJSONArray("roadNumbers")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
             fun text(k: String) = if (p.isNull(k)) "" else p.optString(k).trim()
-            out += Jam(text("from"), text("to"), delay, roads, closed)
+            out += Jam(text("from"), text("to"), delay, roads, closed, works)
         }
         return out.sortedByDescending { it.delaySeconds }
     }
